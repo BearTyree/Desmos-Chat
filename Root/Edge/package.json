@@ -1,0 +1,15 @@
+{
+	"name": "edge",
+	"version": "0.0.0",
+	"private": true,
+	"scripts": {
+		"deploy": "wrangler deploy",
+		"dev": "wrangler dev",
+		"start": "wrangler dev",
+		"db": "wrangler d1 execute desmos-chat-users-1 --local --file=./schema.sql",
+		"showdb": "wrangler d1 execute desmos-chat-users-1 --local --command=\"SELECT * FROM Rooms WHERE OwnerID = '7794f1559624e3621a7c10a17585c4a4c22d707738a86907ae38498346cbdf7b'\""
+	},
+	"dependencies": {
+		"@tsndr/cloudflare-worker-jwt": "^3.1.3"
+	}
+}

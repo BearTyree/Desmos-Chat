@@ -1,0 +1,20 @@
+name = "my-worker"
+main = "src/index.js"
+compatibility_flags = [ "nodejs_compat" ]
+compatibility_date = "2025-01-29"
+[[durable_objects.bindings]]
+name = "CHAT_ROOM"
+class_name = "ChatRoom"
+
+[assets]
+directory = "../Client/dist"
+binding = "ASSETS"
+
+[[d1_databases]]
+database_id = "c40c1601-fdc8-47cc-a467-6f1c83cc9cdf"
+binding = "DB" # available in your Worker on env.DB
+database_name = "desmos-chat-users-1"
+
+[[migrations]]
+tag = "v1"
+new_classes = [ "ChatRoom" ]
