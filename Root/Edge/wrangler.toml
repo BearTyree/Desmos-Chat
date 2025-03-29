@@ -1,10 +1,13 @@
-name = "my-worker"
+name = "desmos-chat"
 main = "src/index.js"
 compatibility_flags = [ "nodejs_compat" ]
 compatibility_date = "2025-01-29"
+workers_dev = false
+route = { pattern = "desmos.help/*", zone_name = "desmos.help" }
 [[durable_objects.bindings]]
 name = "CHAT_ROOM"
 class_name = "ChatRoom"
+
 
 [assets]
 directory = "../Client/dist"

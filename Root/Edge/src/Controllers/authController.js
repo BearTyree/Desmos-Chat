@@ -10,6 +10,16 @@ export async function generateAccessToken(username, env) {
 	);
 }
 
+export async function generateRoomAccessToken(room, env) {
+	return await jwt.sign(
+		{
+			roomId: room,
+			exp: Math.floor(Date.now() / 1000) + 2 * (60 * 60), // Expires: Now + 2h
+		},
+		env.TOKEN_SECRET
+	);
+}
+
 export async function checkPassword(username, password, env) {
 	let userID = await hash(username);
 
@@ -60,13 +70,29 @@ export async function verifyToken(token, env) {
 	if (!verifiedToken) return { err: 'In the kitchen wrist twistin like a stir fry' };
 
 	const { payload } = verifiedToken;
-
+	if (payload.exp < Math.floor(Date.now() / 1000)) {
+		return { err: 'Token expired' };
+	}
 	return payload.username;
 }
 
+export async function verifyRoomToken(token, env) {
+	const verifiedToken = await jwt.verify(token, env.TOKEN_SECRET);
+
+	if (!verifiedToken) return { err: 'In the kitchen wrist twistin like a stir fry' };
+
+	const { payload } = verifiedToken;
+	if (payload.exp < Math.floor(Date.now() / 1000)) {
+		return { err: 'Token expired' };
+	}
+	return payload.roomId;
+}
+
 export async function addRoom(roomName, roomID, username, env) {
+	console.log(roomID);
+
 	const stmt = await env.DB.prepare(`INSERT INTO Rooms (RoomName, RoomID, OwnerID) VALUES (?, ?, ?)`)
-		.bind(roomName, roomID, await hash(username))
+		.bind(roomName, roomID.toString(), await hash(username))
 		.run();
 
 	return await stmt.success;

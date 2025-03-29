@@ -18,6 +18,7 @@ export function Start() {
 	//connect to the chat server, using polling to avoid cors issues
 	let socket = {};
 	let socketOns = [];
+	let token;
 	socket.on = (eventType, callback) => {
 		socketOns.push({ eventType, callback });
 	};
@@ -40,6 +41,27 @@ export function Start() {
 				} catch (e) {
 					console.log(eventType, e);
 				}
+			});
+			socket.ws.addEventListener('close', async (event) => {
+				socket.ws = new WebSocket(process.env.API_URL + 'room/' + args.join('/') + '/websocket/reconnect');
+				await new Promise((resolve, reject) => {
+					socket.ws.onopen = () => {
+						socket.emit('username', username, token, true);
+						console.log('reconnecting');
+						resolve();
+					};
+					socket.ws.onerror = (error) => {
+						reject(error);
+					};
+				});
+				socket.ws.addEventListener('message', function (event) {
+					const { eventType, data } = JSON.parse(event.data);
+					try {
+						socketOns.find((e) => e.eventType == eventType).callback(...data);
+					} catch (e) {
+						console.log(eventType, e);
+					}
+				});
 			});
 			return;
 		}
@@ -190,7 +212,7 @@ export function Start() {
 							inputValue = '';
 							messages = [...oldMessages];
 							console.log(socket.emit);
-							socket.emit('username', username);
+							socket.emit('username', username, token);
 							setCurrentPage('chatRoom');
 							renderPage();
 							focusLastExpression();
@@ -413,6 +435,12 @@ export function Start() {
 			return { username: msg.username, message: msg.text };
 		});
 		console.log(oldMessages);
+	});
+	socket.on('token', (tkn) => {
+		token = tkn;
+	});
+	socket.on('connection', (status) => {
+		console.log('connection', status);
 	});
 
 	document.addEventListener('click', (e) => {

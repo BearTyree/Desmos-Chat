@@ -1,8 +1,27 @@
 import { DurableObject } from 'cloudflare:workers';
-import { generateAccessToken, checkPassword, addUser, verifyToken, addRoom, hash } from './Controllers/authController';
+import {
+	generateAccessToken,
+	checkPassword,
+	addUser,
+	verifyToken,
+	addRoom,
+	hash,
+	generateRoomAccessToken,
+	verifyRoomToken,
+} from './Controllers/authController';
+
+const corsHeaders = {
+	'Access-Control-Allow-Origin': '*', // or set this to a specific domain
+	'Access-Control-Allow-Methods': 'GET,HEAD,POST,OPTIONS',
+	'Access-Control-Max-Age': '86400',
+	'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
 
 export default {
 	async fetch(request, env) {
+		if (request.method == 'OPTIONS') {
+			return new Response(null, { headers: corsHeaders });
+		}
 		const url = new URL(request.url);
 
 		let path = url.pathname.slice(1).split('/');
@@ -15,7 +34,7 @@ export default {
 			case 'api':
 				return handleApiRequest(path.slice(1), request, env);
 			default:
-				return new Response('Not found', { status: 404 });
+				return new Response('Not found', { status: 404, headers: corsHeaders });
 		}
 	},
 };
@@ -26,7 +45,7 @@ async function handleApiRequest(path, request, env) {
 			let name = path[1];
 
 			if (!name) {
-				return new Response('Not found', { status: 404 });
+				return new Response('Not found', { status: 404, headers: corsHeaders });
 			}
 
 			let id = env.CHAT_ROOM.idFromName(name);
@@ -43,7 +62,7 @@ async function handleApiRequest(path, request, env) {
 
 		case 'login': {
 			if (request.method !== 'POST') {
-				return new Response('Gotta use a POST request bro', { status: 405 });
+				return new Response('Gotta use a POST request bro', { status: 405, headers: corsHeaders });
 			}
 
 			let { username, password } = await request.json();
@@ -51,19 +70,19 @@ async function handleApiRequest(path, request, env) {
 			let verified = await checkPassword(username, password, env);
 
 			if (!verified) {
-				return new Response('I made that bish famoussss', { status: 401 });
+				return new Response('I made that bish famoussss', { status: 401, headers: corsHeaders });
 			}
 
 			if (verified.err) {
-				return new Response(verified.err, { status: 401 });
+				return new Response(verified.err, { status: 401, headers: corsHeaders });
 			}
 
-			return new Response(await generateAccessToken(username, env));
+			return new Response(await generateAccessToken(username, env), { headers: corsHeaders });
 		}
 
 		case 'signup': {
 			if (request.method !== 'POST') {
-				return new Response('Gotta use a POST request bro', { status: 405 });
+				return new Response('Gotta use a POST request bro', { status: 405, headers: corsHeaders });
 			}
 
 			let { username, password } = await request.json();
@@ -71,19 +90,19 @@ async function handleApiRequest(path, request, env) {
 			let succesful = await addUser(username, password, env);
 
 			if (!succesful) {
-				return new Response('how did it even get here?', { status: 401 });
+				return new Response('how did it even get here?', { status: 401, headers: corsHeaders });
 			}
 
 			if (succesful.err) {
-				return new Response(succesful.err, { status: 401 });
+				return new Response(succesful.err, { status: 401, headers: corsHeaders });
 			}
 
-			return new Response(await generateAccessToken(username, env));
+			return new Response(await generateAccessToken(username, env), { headers: corsHeaders });
 		}
 
 		case 'newToken': {
 			if (request.method !== 'POST') {
-				return new Response('Gotta use a POST request bro', { status: 405 });
+				return new Response('Gotta use a POST request bro', { status: 405, headers: corsHeaders });
 			}
 
 			let { token } = await request.json();
@@ -91,13 +110,13 @@ async function handleApiRequest(path, request, env) {
 			let username = await verifyToken(token, env);
 
 			if (!username || username.err) {
-				return new Response('the raiinnnn', { status: 401 });
+				return new Response('the raiinnnn', { status: 401, headers: corsHeaders });
 			}
 
-			return new Response(await generateAccessToken(username, env));
+			return new Response(await generateAccessToken(username, env), { headers: corsHeaders });
 		}
 		default:
-			return new Response('Not found', { status: 404 });
+			return new Response('Not found', { status: 404, headers: corsHeaders });
 	}
 }
 
@@ -108,6 +127,10 @@ export class ChatRoom extends DurableObject {
 		this.state = state;
 		this.storage = state.storage;
 		this.clients = new Map();
+		this.state.getWebSockets().forEach((webSocket) => {
+			let meta = webSocket.deserializeAttachment();
+			this.clients.set(webSocket);
+		});
 		this.messages = [];
 		this.ctx.blockConcurrencyWhile(async () => {
 			this.passwordHash = await this.storage.get('passwordHash');
@@ -145,7 +168,14 @@ export class ChatRoom extends DurableObject {
 		}
 
 		let pair = new WebSocketPair();
+		const url = new URL(request.url);
 
+		let path = url.pathname.slice(1).split('/');
+		console.log(path[path.length - 1]);
+		if (path[path.length - 1] == 'reconnect') {
+			await this.handleSession(pair[1], true);
+			return new Response(null, { status: 101, webSocket: pair[0] });
+		}
 		await this.handleSession(pair[1]);
 
 		return new Response(null, { status: 101, webSocket: pair[0] });
@@ -161,7 +191,7 @@ export class ChatRoom extends DurableObject {
 		switch (path[0]) {
 			case 'claim': {
 				if ((await this.state.storage.get('exists')) == true) {
-					return new Response('thats not yours king', { status: 404 });
+					return new Response('thats not yours king', { status: 404, headers: corsHeaders });
 				}
 
 				const headers = request.headers;
@@ -171,7 +201,7 @@ export class ChatRoom extends DurableObject {
 				let username = await verifyToken(token, this.env);
 
 				if (!username || username.err) {
-					return new Response('error', { status: 401 });
+					return new Response('error', { status: 401, headers: corsHeaders });
 				}
 
 				await this.state.storage.put('exists', true);
@@ -185,21 +215,21 @@ export class ChatRoom extends DurableObject {
 				} catch (error) {
 					try {
 						await this.state.storage.put('exists', false);
-						await this.state.storage.put('owner', undefined);
+						await this.state.storage.delete('owner');
 					} catch (e) {
-						return new Response('couldnt set storage', { status: 500 });
+						return new Response('couldnt set storage 1' + e, { status: 500, headers: corsHeaders });
 					}
 
-					return new Response('couldnt set storage', { status: 500 });
+					return new Response('couldnt set storage 2' + error, { status: 500, headers: corsHeaders });
 				}
 
 				if (!exists || !owner || !logged) {
 					await this.state.storage.put('exists', false);
 					await this.state.storage.put('owner', undefined);
-					return new Response('couldnt set storage', { status: 500 });
+					return new Response('couldnt set storage 3', { status: 500, headers: corsHeaders });
 				}
 
-				return new Response('all yours king', { status: 200 });
+				return new Response('all yours king', { status: 200, headers: corsHeaders });
 			}
 
 			case 'setPassword': {
@@ -208,7 +238,7 @@ export class ChatRoom extends DurableObject {
 				const token = headers.get('Authorization').replace('Bearer ', '');
 
 				let username = await verifyToken(token, this.env);
-
+				console.log(username + '    ', await this.storage.get('owner'));
 				if (username !== (await this.storage.get('owner'))) {
 					return new Response('thats not yours');
 				}
@@ -221,15 +251,19 @@ export class ChatRoom extends DurableObject {
 
 				this.passwordHash = passwordHash;
 
-				return new Response('all good', { status: 200 });
+				return new Response('all good', { status: 200, headers: corsHeaders });
 			}
 
 			default:
-				return new Response('Not found', { status: 404 });
+				return new Response('Not found', { status: 404, headers: corsHeaders });
 		}
 	}
 
-	async handleSession(ws) {
+	async handleSession(ws, reconnect) {
+		if (reconnect) {
+			this.state.acceptWebSocket(ws);
+			return;
+		}
 		this.state.acceptWebSocket(ws);
 
 		if (await this.storage.get('passwordHash')) {
@@ -239,6 +273,20 @@ export class ChatRoom extends DurableObject {
 		ws.send(JSON.stringify({ eventType: 'event', data: ['joined room'] }));
 		ws.send(JSON.stringify({ eventType: 'message history', data: [this.messages] }));
 	}
+	async closeOrErrorHandler(webSocket) {
+		console.log(webSocket);
+		this.clients.delete(webSocket);
+		webSocket.close();
+	}
+
+	async webSocketClose(webSocket, code, reason, wasClean) {
+		console.log('WebSocket closed:', code, reason, wasClean);
+		this.closeOrErrorHandler(webSocket);
+	}
+
+	async webSocketError(webSocket, error) {
+		this.closeOrErrorHandler(webSocket);
+	}
 
 	async webSocketMessage(ws, message) {
 		const json = JSON.parse(message);
@@ -247,11 +295,35 @@ export class ChatRoom extends DurableObject {
 
 		switch (event) {
 			case 'username': {
+				console.log(data);
+				let verified = await verifyRoomToken(data[1], this.env);
+				if (!verified || verified.err) {
+					ws.close(1000, 'invalid token');
+					return;
+				}
+				if (this.clients.has(ws)) {
+					ws.close(1000, 'already connected');
+					return;
+				}
+				if (verified !== this.state.id) {
+					ws.close(1000, 'invalid token');
+					return;
+				}
 				this.clients.set(ws, { name: data[0] });
+				ws.send(JSON.stringify({ eventType: 'connection', data: ['all good'] }));
+				console.log('Client connected:', data[0], 'reconnect:', data[2]);
 				break;
 			}
 
 			case 'message': {
+				if (!this.clients.has(ws)) {
+					ws.close(1000, 'not connected');
+					return;
+				}
+				if (this.clients.get(ws).name === undefined) {
+					ws.close(1000, 'not connected');
+					return;
+				}
 				this.messages.push({ username: data[0], text: data[1] });
 
 				let sendPromises = Array.from(this.clients.keys()).map((client) =>
@@ -265,16 +337,20 @@ export class ChatRoom extends DurableObject {
 					.catch((error) => {
 						console.error('Error sending messages:', error);
 					});
+				break;
 			}
 
 			case 'password': {
 				let password = data[0];
 
 				if ((await hash(password)) !== this.passwordHash) {
-					return;
+					ws.close(1000, 'wrong password');
+					break;
 				}
 				ws.send(JSON.stringify({ eventType: 'event', data: ['joined room'] }));
 				ws.send(JSON.stringify({ eventType: 'message history', data: [this.messages] }));
+				ws.send(JSON.stringify({ eventType: 'token', data: [await generateRoomAccessToken(this.state.id, this.env)] }));
+				break;
 			}
 		}
 	}
