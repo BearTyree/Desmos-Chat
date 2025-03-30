@@ -10,10 +10,10 @@ export async function generateAccessToken(username, env) {
 	);
 }
 
-export async function generateRoomAccessToken(room, env) {
+export async function generateRoomAccessToken(roomId, env) {
 	return await jwt.sign(
 		{
-			roomId: room,
+			roomId: roomId.toString(),
 			exp: Math.floor(Date.now() / 1000) + 2 * (60 * 60), // Expires: Now + 2h
 		},
 		env.TOKEN_SECRET
@@ -85,6 +85,7 @@ export async function verifyRoomToken(token, env) {
 	if (payload.exp < Math.floor(Date.now() / 1000)) {
 		return { err: 'Token expired' };
 	}
+	console.log(payload);
 	return payload.roomId;
 }
 

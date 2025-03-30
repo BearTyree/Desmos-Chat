@@ -129,14 +129,16 @@ export class ChatRoom extends DurableObject {
 		this.clients = new Map();
 		this.state.getWebSockets().forEach((webSocket) => {
 			let meta = webSocket.deserializeAttachment();
-			this.clients.set(webSocket);
+			if (!meta) {
+				meta = {}; // or handle the null case as needed
+			}
+			this.clients.set(webSocket, meta);
 		});
 		this.messages = [];
-		this.ctx.blockConcurrencyWhile(async () => {
+		this.state.blockConcurrencyWhile(async () => {
 			this.passwordHash = await this.storage.get('passwordHash');
-			console.log(this.passwordHash);
 		});
-		this.ctx.blockConcurrencyWhile(async () => {
+		this.state.blockConcurrencyWhile(async () => {
 			this.messages = await this.addMessageHistory();
 		});
 	}
@@ -171,7 +173,7 @@ export class ChatRoom extends DurableObject {
 		const url = new URL(request.url);
 
 		let path = url.pathname.slice(1).split('/');
-		console.log(path[path.length - 1]);
+
 		if (path[path.length - 1] == 'reconnect') {
 			await this.handleSession(pair[1], true);
 			return new Response(null, { status: 101, webSocket: pair[0] });
@@ -238,7 +240,7 @@ export class ChatRoom extends DurableObject {
 				const token = headers.get('Authorization').replace('Bearer ', '');
 
 				let username = await verifyToken(token, this.env);
-				console.log(username + '    ', await this.storage.get('owner'));
+
 				if (username !== (await this.storage.get('owner'))) {
 					return new Response('thats not yours');
 				}
@@ -274,7 +276,6 @@ export class ChatRoom extends DurableObject {
 		ws.send(JSON.stringify({ eventType: 'message history', data: [this.messages] }));
 	}
 	async closeOrErrorHandler(webSocket) {
-		console.log(webSocket);
 		this.clients.delete(webSocket);
 		webSocket.close();
 	}
@@ -285,6 +286,7 @@ export class ChatRoom extends DurableObject {
 	}
 
 	async webSocketError(webSocket, error) {
+		console.error('WebSocket error:', error);
 		this.closeOrErrorHandler(webSocket);
 	}
 
@@ -295,21 +297,21 @@ export class ChatRoom extends DurableObject {
 
 		switch (event) {
 			case 'username': {
-				console.log(data);
 				let verified = await verifyRoomToken(data[1], this.env);
 				if (!verified || verified.err) {
-					ws.close(1000, 'invalid token');
+					ws.close(1000, JSON.stringify(verified));
 					return;
 				}
 				if (this.clients.has(ws)) {
 					ws.close(1000, 'already connected');
 					return;
 				}
-				if (verified !== this.state.id) {
+				if (verified !== this.state.id.toString()) {
 					ws.close(1000, 'invalid token');
 					return;
 				}
 				this.clients.set(ws, { name: data[0] });
+				ws.serializeAttachment({ name: data[0] });
 				ws.send(JSON.stringify({ eventType: 'connection', data: ['all good'] }));
 				console.log('Client connected:', data[0], 'reconnect:', data[2]);
 				break;

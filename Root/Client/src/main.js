@@ -42,7 +42,8 @@ export function Start() {
 					console.log(eventType, e);
 				}
 			});
-			socket.ws.addEventListener('close', async (event) => {
+
+			const handleClose = async (event) => {
 				socket.ws = new WebSocket(process.env.API_URL + 'room/' + args.join('/') + '/websocket/reconnect');
 				await new Promise((resolve, reject) => {
 					socket.ws.onopen = () => {
@@ -62,7 +63,10 @@ export function Start() {
 						console.log(eventType, e);
 					}
 				});
-			});
+				socket.ws.addEventListener('close', handleClose);
+			};
+			socket.ws.addEventListener('close', handleClose);
+
 			return;
 		}
 
