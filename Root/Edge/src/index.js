@@ -139,25 +139,23 @@ export class ChatRoom extends DurableObject {
 			this.passwordHash = await this.storage.get('passwordHash');
 		});
 		this.state.blockConcurrencyWhile(async () => {
+			console.log(this.messages);
 			this.messages = await this.addMessageHistory();
 		});
 	}
 
 	async addMessageHistory() {
+		console.log('adding message history');
+		const messageCount = (await this.storage.get('messageCount')) || 0;
+		console.log(messageCount);
 		let loadedMessages = [];
-		return new Promise((resolve, reject) => {
-			const helper = async (id) => {
-				let message = await this.storage.get(`message ${id}`);
-				if (!message) {
-					resolve(loadedMessages);
-				} else {
-					loadedMessages.push(message);
-
-					helper(id + 1);
-				}
-			};
-			helper(1);
-		});
+		for (let i = messageCount > 51 ? messageCount - 49 : 1; i <= messageCount; i++) {
+			const message = await this.storage.get(`message ${i}`);
+			if (message) {
+				loadedMessages.push(message);
+			}
+		}
+		return loadedMessages;
 	}
 
 	async fetch(request) {
@@ -273,7 +271,8 @@ export class ChatRoom extends DurableObject {
 			return;
 		}
 		ws.send(JSON.stringify({ eventType: 'event', data: ['joined room'] }));
-		ws.send(JSON.stringify({ eventType: 'message history', data: [this.messages] }));
+		ws.send(JSON.stringify({ eventType: 'message history', data: [this.messages.slice(this.messages.length - 50)] }));
+		console.log(this.messages.length);
 	}
 	async closeOrErrorHandler(webSocket) {
 		this.clients.delete(webSocket);
@@ -326,12 +325,22 @@ export class ChatRoom extends DurableObject {
 					ws.close(1000, 'not connected');
 					return;
 				}
+
+				if (data[1].length > 100) {
+					ws.send(JSON.stringify({ eventType: 'message', data: ['Server', 'message too long ' + data[1]] + ' message too long' }));
+					return;
+				}
+
 				this.messages.push({ username: data[0], text: data[1] });
 
 				let sendPromises = Array.from(this.clients.keys()).map((client) =>
 					client.send(JSON.stringify({ eventType: 'message', data: [...data] }))
 				);
-				await this.storage.put(`message ${this.messages.length}`, { username: data[0], text: data[1] });
+				await Promise.all([
+					this.storage.put(`message ${this.messages.length}`, { username: data[0], text: data[1] }),
+					this.storage.put('messageCount', this.messages.length),
+				]);
+				console.log(await this.storage.get('messageCount'));
 				Promise.all(sendPromises)
 					.then(() => {
 						console.log('All messages sent successfully.');
@@ -350,7 +359,12 @@ export class ChatRoom extends DurableObject {
 					break;
 				}
 				ws.send(JSON.stringify({ eventType: 'event', data: ['joined room'] }));
-				ws.send(JSON.stringify({ eventType: 'message history', data: [this.messages] }));
+				ws.send(
+					JSON.stringify({
+						eventType: 'message history',
+						data: [this.messages.slice(this.messages.length > 50 ? this.messages.length - 50 : 0)],
+					})
+				);
 				ws.send(JSON.stringify({ eventType: 'token', data: [await generateRoomAccessToken(this.state.id, this.env)] }));
 				break;
 			}
